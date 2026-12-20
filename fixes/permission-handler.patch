@@ -56,9 +56,9 @@ index 67bef5f..0403b06 100644
  NODE_EXTERN void DefaultProcessExitHandler(Environment* env, int exit_code);
  
 +// Called before every permission check of this environment, even when the
-+// permission model is off. The scope is a permission label ("fs.read",
-+// "fs.write", "child", "worker", "wasi", "addon", ...) and the resource is the
-+// checked path, or empty. Returning false denies the operation.
++// permission model is off. The scope is the permission's name (FileSystemRead,
++// FileSystemWrite, ChildProcess, WorkerThreads, WASI, Addon, ...) and the
++// resource is the checked path, or empty. Returning false denies it.
 +NODE_EXTERN void SetPermissionHandler(
 +    Environment* env,
 +    std::function<bool(Environment*, std::string_view, std::string_view)>&&
