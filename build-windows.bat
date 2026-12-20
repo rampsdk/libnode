@@ -20,7 +20,7 @@ for %%f in ("%ROOT%fixes\*.patch") do (
 )
 call vcbuild.bat release x64 dll no-cctest vs2022 nonpm nocorepack || exit /b 1
 if exist "%SDK%" rmdir /s /q "%SDK%"
-python tools\install.py install --headers-only --is-win --dest-dir "%SDK%" --prefix "\" --build-dir out\Release --config-gypi-path config.gypi --silent || exit /b 1
+python tools\install.py install --headers-only --is-win --dest-dir "%SDK%" --prefix / --build-dir out\Release --config-gypi-path config.gypi --silent || exit /b 1
 popd
 
 del "%SDK%\include\node\common.gypi" "%SDK%\include\node\config.gypi" 2>nul
