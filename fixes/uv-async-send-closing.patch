@@ -1,0 +1,16 @@
+diff --git a/deps/uv/src/win/async.c b/deps/uv/src/win/async.c
+index b904676..352654d 100644
+--- a/deps/uv/src/win/async.c
++++ b/deps/uv/src/win/async.c
+@@ -71,9 +71,8 @@ int uv_async_send(uv_async_t* handle) {
+     return -1;
+   }
+ 
+-  /* The user should make sure never to call uv_async_send to a closing or
+-   * closed handle. */
+-  assert(!(handle->flags & UV_HANDLE_CLOSING));
++  if (handle->flags & UV_HANDLE_CLOSING)
++    return 0; /* ignore like Unix */
+ 
+   if (!uv__atomic_exchange_set(&handle->async_sent)) {
+     POST_COMPLETION_FOR_REQ(loop, &handle->async_req);

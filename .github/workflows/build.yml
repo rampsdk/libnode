@@ -15,6 +15,9 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 360
     steps:
+      - name: Keep line endings as committed, the fixes apply to LF sources
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
         with:
           submodules: true

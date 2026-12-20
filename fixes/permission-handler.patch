@@ -1,0 +1,87 @@
+diff --git a/src/permission/permission.h b/src/permission/permission.h
+index 00d612e..db6505b 100644
+--- a/src/permission/permission.h
++++ b/src/permission/permission.h
+@@ -14,6 +14,7 @@
+ #include "permission/worker_permission.h"
+ #include "v8.h"
+ 
++#include <functional>
+ #include <string_view>
+ #include <unordered_map>
+ 
+@@ -86,11 +87,20 @@ namespace permission {
+ 
+ class Permission {
+  public:
++  using Handler = std::function<bool(
++      Environment*, std::string_view scope, std::string_view resource)>;
++
+   Permission();
+ 
++  void set_handler(Handler&& handler) { handler_ = std::move(handler); }
++
+   FORCE_INLINE bool is_granted(Environment* env,
+                                const PermissionScope permission,
+                                const std::string_view& res = "") const {
++    if (handler_ && !handler_(env, PermissionToString(permission), res))
++        [[unlikely]] {
++      return false;
++    }
+     if (!enabled_) [[likely]] {
+       return true;
+     }
+@@ -127,6 +137,7 @@ class Permission {
+   }
+ 
+   std::unordered_map<PermissionScope, std::shared_ptr<PermissionBase>> nodes_;
++  Handler handler_;
+   bool enabled_;
+ };
+ 
+diff --git a/src/node.h b/src/node.h
+index 67bef5f..0403b06 100644
+--- a/src/node.h
++++ b/src/node.h
+@@ -82,6 +82,7 @@
+ #include <memory>
+ #include <optional>
+ #include <ostream>
++#include <string_view>
+ 
+ // We cannot use __POSIX__ in this header because that's only defined when
+ // building Node.js.
+@@ -798,6 +799,15 @@ NODE_EXTERN void SetProcessExitHandler(
+     std::function<void(Environment*, int)>&& handler);
+ NODE_EXTERN void DefaultProcessExitHandler(Environment* env, int exit_code);
+ 
++// Called before every permission check of this environment, even when the
++// permission model is off. The scope is a permission label ("fs.read",
++// "fs.write", "child", "worker", "wasi", "addon", ...) and the resource is the
++// checked path, or empty. Returning false denies the operation.
++NODE_EXTERN void SetPermissionHandler(
++    Environment* env,
++    std::function<bool(Environment*, std::string_view, std::string_view)>&&
++        handler);
++
+ // This may return nullptr if context is not associated with a Node instance.
+ NODE_EXTERN Environment* GetCurrentEnvironment(v8::Local<v8::Context> context);
+ NODE_EXTERN IsolateData* GetEnvironmentIsolateData(Environment* env);
+diff --git a/src/api/environment.cc b/src/api/environment.cc
+index 8356e58..1ed53ca 100644
+--- a/src/api/environment.cc
++++ b/src/api/environment.cc
+@@ -1038,6 +1038,13 @@ void SetProcessExitHandler(
+   env->set_process_exit_handler(std::move(handler));
+ }
+ 
++void SetPermissionHandler(
++    Environment* env,
++    std::function<bool(Environment*, std::string_view, std::string_view)>&&
++        handler) {
++  env->permission()->set_handler(std::move(handler));
++}
++
+ void SetProcessExitHandler(Environment* env,
+                            std::function<void(Environment*, int)>&& handler) {
+   auto movedHandler = std::move(handler);

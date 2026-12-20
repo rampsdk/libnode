@@ -1,0 +1,13 @@
+diff --git a/src/node_api.cc b/src/node_api.cc
+index 26583f9..f0c31a8 100644
+--- a/src/node_api.cc
++++ b/src/node_api.cc
+@@ -1208,7 +1208,7 @@ class Work : public node::AsyncResource, public node::ThreadPoolWork {
+     // Establish a handle scope here so that every callback doesn't have to.
+     // Also it is needed for the exception-handling below.
+     v8::HandleScope scope(_env->isolate);
+-
++    v8::Context::Scope context_scope(_env->context());
+     CallbackScope callback_scope(this);
+ 
+     _env->CallbackIntoModule<true>([&](napi_env env) {
