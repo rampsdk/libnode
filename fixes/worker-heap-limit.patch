@@ -1,0 +1,20 @@
+diff --git a/src/node_worker.cc b/src/node_worker.cc
+index d15fb573c..051eccf30 100644
+--- a/src/node_worker.cc
++++ b/src/node_worker.cc
+@@ -713,6 +713,15 @@ void Worker::New(const FunctionCallbackInfo<Value>& args) {
+   CHECK_EQ(limit_info->Length(), kTotalResourceLimitCount);
+   limit_info->CopyContents(worker->resource_limits_,
+                            sizeof(worker->resource_limits_));
++  // A worker gets no more heap than the environment starting it, so a limit
++  // the embedder puts on that environment holds for its workers too.
++  {
++    v8::HeapStatistics parent;
++    env->isolate()->GetHeapStatistics(&parent);
++    const double parent_mb = static_cast<double>(parent.heap_size_limit()) / kMB;
++    double& old_mb = worker->resource_limits_[kMaxOldGenerationSizeMb];
++    if (old_mb <= 0 || old_mb > parent_mb) old_mb = parent_mb;
++  }
+ 
+   CHECK(args[4]->IsBoolean());
+   if (args[4]->IsTrue() || env->tracks_unmanaged_fds())
