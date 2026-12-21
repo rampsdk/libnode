@@ -1,0 +1,55 @@
+diff --git a/src/node_worker.cc b/src/node_worker.cc
+index 083abea7d..d15fb573c 100644
+--- a/src/node_worker.cc
++++ b/src/node_worker.cc
+@@ -74,6 +74,7 @@ Worker::Worker(Environment* env,
+       is_internal_(is_internal) {
+   Debug(this, "Creating new worker instance with thread id %llu",
+         thread_id_.id);
++  permission_handler_ = env->permission()->handler();
+ 
+   // Set up everything that needs to be set up in the parent environment.
+   MessagePort* parent_port = MessagePort::New(env, env->context());
+@@ -389,6 +390,9 @@ void Worker::Run() {
+         if (is_stopped()) return;
+         CHECK_NOT_NULL(env_);
+         env_->set_env_vars(std::move(env_vars_));
++        if (permission_handler_) {
++          env_->permission()->set_handler(std::move(permission_handler_));
++        }
+         SetProcessExitHandler(env_.get(), [this](Environment*, int exit_code) {
+           Exit(static_cast<ExitCode>(exit_code));
+         });
+diff --git a/src/node_worker.h b/src/node_worker.h
+index c0e2cdd48..9710a8356 100644
+--- a/src/node_worker.h
++++ b/src/node_worker.h
+@@ -7,6 +7,7 @@
+ #include <unordered_map>
+ #include "node_exit_code.h"
+ #include "node_messaging.h"
++#include "permission/permission.h"
+ #include "uv.h"
+ 
+ namespace node {
+@@ -135,6 +136,8 @@ class Worker : public AsyncWrap {
+   // when the worker thread creates a new Environment, and gets
+   // destroyed alongwith the worker thread.
+   Environment* env_ = nullptr;
++  // The parent's permission handler, given to the worker's environment.
++  permission::Permission::Handler permission_handler_;
+ 
+   const SnapshotData* snapshot_data_ = nullptr;
+   const bool is_internal_;
+diff --git a/src/permission/permission.h b/src/permission/permission.h
+index db6505bd7..4bfb58424 100644
+--- a/src/permission/permission.h
++++ b/src/permission/permission.h
+@@ -93,6 +93,7 @@ class Permission {
+   Permission();
+ 
+   void set_handler(Handler&& handler) { handler_ = std::move(handler); }
++  const Handler& handler() const { return handler_; }
+ 
+   FORCE_INLINE bool is_granted(Environment* env,
+                                const PermissionScope permission,
