@@ -1,0 +1,44 @@
+diff --git a/src/api/environment.cc b/src/api/environment.cc
+index 1ed53caf7..64604657d 100644
+--- a/src/api/environment.cc
++++ b/src/api/environment.cc
+@@ -366,6 +366,19 @@ Isolate* NewIsolate(ArrayBufferAllocator* allocator,
+                     settings);
+ }
+ 
++Isolate* NewIsolateWithHeapLimit(ArrayBufferAllocator* allocator,
++                                 uv_loop_t* event_loop,
++                                 MultiIsolatePlatform* platform,
++                                 size_t heap_limit,
++                                 const IsolateSettings& settings) {
++  Isolate::CreateParams params;
++  if (allocator != nullptr) params.array_buffer_allocator = allocator;
++  if (heap_limit > 0) {
++    params.constraints.ConfigureDefaultsFromHeapSize(0, heap_limit);
++  }
++  return NewIsolate(&params, event_loop, platform, nullptr, settings);
++}
++
+ Isolate* NewIsolate(std::shared_ptr<ArrayBufferAllocator> allocator,
+                     uv_loop_t* event_loop,
+                     MultiIsolatePlatform* platform,
+diff --git a/src/node.h b/src/node.h
+index 045206f68..c42b2dfaa 100644
+--- a/src/node.h
++++ b/src/node.h
+@@ -592,6 +592,15 @@ NODE_EXTERN v8::Isolate* NewIsolate(
+     const EmbedderSnapshotData* snapshot_data = nullptr,
+     const IsolateSettings& settings = {});
+ 
++// As NewIsolate, with the heap of V8 limited to heap_limit bytes. 0 keeps
++// the default of Node.js, sized from the machine's memory.
++NODE_EXTERN v8::Isolate* NewIsolateWithHeapLimit(
++    ArrayBufferAllocator* allocator,
++    struct uv_loop_s* event_loop,
++    MultiIsolatePlatform* platform,
++    size_t heap_limit,
++    const IsolateSettings& settings = {});
++
+ // Creates a new context with Node.js-specific tweaks.
+ NODE_EXTERN v8::Local<v8::Context> NewContext(
+     v8::Isolate* isolate,
