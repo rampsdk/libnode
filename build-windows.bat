@@ -29,5 +29,9 @@ copy /y "%LIBNODE_ROOT%node\out\Release\libnode.lib" "%LIBNODE_SDK%\lib\" >nul |
 copy /y "%LIBNODE_ROOT%node\out\Release\libnode.dll" "%LIBNODE_SDK%\bin\" >nul || exit /b 1
 copy /y "%LIBNODE_ROOT%node\LICENSE" "%LIBNODE_SDK%\LICENSE" >nul || exit /b 1
 
-powershell -NoProfile -Command "Compress-Archive -Path '%LIBNODE_SDK%\*' -DestinationPath '%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip' -Force; (Get-FileHash '%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip' -Algorithm SHA256).Hash + '  %LIBNODE_PACKAGE%.zip' | Set-Content -Encoding ascii '%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip.sha256'" || exit /b 1
+@rem Windows' own tar (bsdtar; a Git for Windows tar earlier on PATH makes no zip), not Compress-Archive: the paths inside
+@rem use forward slashes, which every platform's unzip reads
+if exist "%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip" del "%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip"
+"%SystemRoot%\System32\tar.exe" -a -c -f "%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip" -C "%LIBNODE_SDK%" include lib bin LICENSE || exit /b 1
+powershell -NoProfile -Command "(Get-FileHash '%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip' -Algorithm SHA256).Hash + '  %LIBNODE_PACKAGE%.zip' | Set-Content -Encoding ascii '%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip.sha256'" || exit /b 1
 type "%LIBNODE_ROOT%out\%LIBNODE_PACKAGE%.zip.sha256"
