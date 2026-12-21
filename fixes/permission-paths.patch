@@ -1,0 +1,196 @@
+diff --git a/lib/fs.js b/lib/fs.js
+index 7bb6d3d82..785b51a7b 100644
+--- a/lib/fs.js
++++ b/lib/fs.js
+@@ -1637,7 +1637,7 @@ function lstat(path, options = { bigint: false }, callback) {
+   }
+   callback = makeStatsCallback(callback);
+   path = getValidatedPath(path);
+-  if (permission.isEnabled() && !permission.has('fs.read', path)) {
++  if (!permission.has('fs.read', path)) {
+     const resource = BufferIsBuffer(path) ? BufferToString(path) : path;
+     callback(new ERR_ACCESS_DENIED('Access to this API has been restricted', 'FileSystemRead', resource));
+     return;
+@@ -1715,7 +1715,7 @@ function fstatSync(fd, options = { bigint: false }) {
+  */
+ function lstatSync(path, options = { bigint: false, throwIfNoEntry: true }) {
+   path = getValidatedPath(path);
+-  if (permission.isEnabled() && !permission.has('fs.read', path)) {
++  if (!permission.has('fs.read', path)) {
+     const resource = BufferIsBuffer(path) ? BufferToString(path) : path;
+     throw new ERR_ACCESS_DENIED('Access to this API has been restricted', 'FileSystemRead', resource);
+   }
+@@ -2723,7 +2723,7 @@ function realpathSync(p, options) {
+ 
+   // Check the resolved input path up front so that the lstat walk below cannot
+   // be used to probe the existence of paths outside the granted set.
+-  if (permission.isEnabled() && !permission.has('fs.read', p)) {
++  if (!permission.has('fs.read', p)) {
+     throw new ERR_ACCESS_DENIED(
+       'Access to this API has been restricted. Use --allow-fs-read to manage permissions.',
+       'FileSystemRead',
+@@ -2866,6 +2866,12 @@ realpathSync.native = (path, options) => {
+   );
+ };
+ 
++function lstatUnchecked(path, bigint, callback) {
++  const req = new FSReqCallback(bigint);
++  req.oncomplete = makeStatsCallback(callback);
++  binding.lstat(path, bigint, req);
++}
++
+ /**
+  * Asynchronously computes the canonical pathname by
+  * resolving `.`, `..` and symbolic links.
+@@ -2892,6 +2898,14 @@ function realpath(p, options, callback) {
+   validatePath(p);
+   p = pathModule.resolve(p);
+ 
++  // As realpathSync: the input is checked once, the walk below asks no more,
++  // its parent folders (the drive's root first) being outside what may be read.
++  if (!permission.has('fs.read', p)) {
++    process.nextTick(callback, new ERR_ACCESS_DENIED(
++      'Access to this API has been restricted', 'FileSystemRead', p));
++    return;
++  }
++
+   const seenLinks = new SafeMap();
+   const knownHard = new SafeSet();
+ 
+@@ -2909,7 +2923,7 @@ function realpath(p, options, callback) {
+ 
+   // On windows, check that the root exists. On unix there is no need.
+   if (isWindows && !knownHard.has(base)) {
+-    fs.lstat(base, (err) => {
++    lstatUnchecked(base, false, (err) => {
+       if (err) return callback(err);
+       knownHard.add(base);
+       LOOP();
+@@ -2949,7 +2963,7 @@ function realpath(p, options, callback) {
+       return process.nextTick(LOOP);
+     }
+ 
+-    return fs.lstat(base, { bigint: true }, gotStat);
++    return lstatUnchecked(base, true, gotStat);
+   }
+ 
+   function gotStat(err, stats) {
+diff --git a/lib/internal/fs/promises.js b/lib/internal/fs/promises.js
+index 4e58079c1..6fa6a9bd5 100644
+--- a/lib/internal/fs/promises.js
++++ b/lib/internal/fs/promises.js
+@@ -1021,7 +1021,7 @@ async function fstat(handle, options = { bigint: false }) {
+ 
+ async function lstat(path, options = { bigint: false }) {
+   path = getValidatedPath(path);
+-  if (permission.isEnabled() && !permission.has('fs.read', path)) {
++  if (!permission.has('fs.read', path)) {
+     const resource = pathModule.toNamespacedPath(BufferIsBuffer(path) ? BufferToString(path) : path);
+     throw new ERR_ACCESS_DENIED('Access to this API has been restricted', 'FileSystemRead', resource);
+   }
+diff --git a/lib/internal/modules/package_json_reader.js b/lib/internal/modules/package_json_reader.js
+index 0f9442ea7..956bec140 100644
+--- a/lib/internal/modules/package_json_reader.js
++++ b/lib/internal/modules/package_json_reader.js
+@@ -140,8 +140,6 @@ function read(jsonPath, { base, specifier, isESM } = kEmptyObject) {
+  * @returns {undefined | string}
+  */
+ function findParentPackageJSON(checkPath) {
+-  const enabledPermission = permission.isEnabled();
+-
+   const rootSeparatorIndex = StringPrototypeIndexOf(checkPath, path.sep);
+   let separatorIndex;
+ 
+@@ -149,7 +147,7 @@ function findParentPackageJSON(checkPath) {
+     separatorIndex = StringPrototypeLastIndexOf(checkPath, path.sep);
+     checkPath = StringPrototypeSlice(checkPath, 0, separatorIndex);
+ 
+-    if (enabledPermission && !permission.has('fs.read', checkPath + path.sep)) {
++    if (!permission.has('fs.read', checkPath + path.sep)) {
+       return undefined;
+     }
+ 
+diff --git a/src/node_file.cc b/src/node_file.cc
+index 05c95c74f..0cb8cc5f4 100644
+--- a/src/node_file.cc
++++ b/src/node_file.cc
+@@ -1049,8 +1049,7 @@ static void ExistsSync(const FunctionCallbackInfo<Value>& args) {
+ // Used to speed up module loading.  Returns 0 if the path refers to
+ // a file, 1 when it's a directory or < 0 on error (usually -ENOENT.)
+ // The speedup comes from not creating thousands of Stat and Error objects.
+-// Do not expose this function through public API as it doesn't hold
+-// Permission Model checks.
++// Do not expose this function through public API.
+ static void InternalModuleStat(const FunctionCallbackInfo<Value>& args) {
+   Environment* env = Environment::GetCurrent(args);
+ 
+@@ -1058,6 +1057,14 @@ static void InternalModuleStat(const FunctionCallbackInfo<Value>& args) {
+   CHECK(args[0]->IsString());
+   BufferValue path(env->isolate(), args[0]);
+   CHECK_NOT_NULL(*path);
++  // A path that may not be read is reported as missing, so module lookups
++  // do not tell which files exist outside what the environment may read.
++  if (!env->permission()->is_granted(
++          env,
++          permission::PermissionScope::kFileSystemRead,
++          path.ToStringView())) [[unlikely]] {
++    return args.GetReturnValue().Set(UV_ENOENT);
++  }
+   ToNamespacedPath(env, &path);
+ 
+   uv_fs_t req;
+diff --git a/src/node_modules.cc b/src/node_modules.cc
+index 60b03b156..504f420c9 100644
+--- a/src/node_modules.cc
++++ b/src/node_modules.cc
+@@ -279,8 +279,6 @@ const BindingData::PackageConfig* BindingData::TraverseParent(
+     Realm* realm, const std::filesystem::path& check_path) {
+   std::filesystem::path current_path = check_path;
+   auto env = realm->env();
+-  const bool is_permissions_enabled = env->permission()->enabled();
+-
+   do {
+     current_path = current_path.parent_path();
+ 
+@@ -291,8 +289,7 @@ const BindingData::PackageConfig* BindingData::TraverseParent(
+ 
+     // Stop the search when the process doesn't have permissions
+     // to walk upwards
+-    if (is_permissions_enabled &&
+-        !env->permission()->is_granted(
++    if (!env->permission()->is_granted(
+             env,
+             permission::PermissionScope::kFileSystemRead,
+             current_path.generic_string())) [[unlikely]] {
+@@ -389,6 +386,13 @@ void BindingData::GetPackageScopeConfig(
+       url::ThrowInvalidURL(realm->env(), resolved.ToStringView(), std::nullopt);
+       return;
+     }
++    // Stop where the environment may not read, as TraverseParent does.
++    if (!realm->env()->permission()->is_granted(
++            realm->env(),
++            permission::PermissionScope::kFileSystemRead,
++            *file_url)) [[unlikely]] {
++      break;
++    }
+     error_context.specifier = resolved.ToString();
+     auto package_json = GetPackageJSON(realm, *file_url, &error_context);
+     if (package_json != nullptr) {
+diff --git a/src/permission/permission.cc b/src/permission/permission.cc
+index cbb75f093..2cabaaf02 100644
+--- a/src/permission/permission.cc
++++ b/src/permission/permission.cc
+@@ -45,6 +45,13 @@ static void Has(const FunctionCallbackInfo<Value>& args) {
+     return args.GetReturnValue().Set(false);
+   }
+ 
++  if (args.Length() > 1 && args[1]->IsUint8Array()) {
++    // A Buffer path is its bytes, not the text of its numbers.
++    ArrayBufferViewContents<char> bytes(args[1]);
++    return args.GetReturnValue().Set(env->permission()->is_granted(
++        env, scope, std::string_view(bytes.data(), bytes.length())));
++  }
++
+   if (args.Length() > 1 && !args[1]->IsUndefined()) {
+     String::Utf8Value utf8_arg(env->isolate(), args[1]);
+     if (*utf8_arg == nullptr) {
